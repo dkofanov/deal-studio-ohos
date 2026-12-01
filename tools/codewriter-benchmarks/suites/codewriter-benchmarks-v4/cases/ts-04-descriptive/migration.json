@@ -1,0 +1,5 @@
+{
+  "from": "codewriter-benchmarks-v3",
+  "checkpointSha256": "2092a98aff79a9a805dc3b00833a026a133b49738d0e6c6cc14f4108b8ef7dcf",
+  "method": "Exact dependency-input replay into production prepareOperation; JSON roundtrip; two independent withheld-response frontiers; production prompt parity except new null task fields; no model calls"
+}

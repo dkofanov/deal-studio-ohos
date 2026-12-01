@@ -1,0 +1,8 @@
+{
+  "reason": "Replace exposed provider objects and scenario routing with one typed codeAsk callback",
+  "previousBaseline": "codewriter-benchmarks-v2",
+  "previousManifestSha256": "c7b4d977ad1b73461095dc2f1b04f7bfdbcbe6a444f9bd888ad995b57314b9f5",
+  "previousWorkflowLockSha256": "9601f42f49e5817c9dce91506c929c912d7d5c6679f1cb4fc4069c36fa2906d1",
+  "preservedAt": "tmp/before-codeask-simplification:tools/codewriter-benchmarks/suites/codewriter-benchmarks-v2",
+  "checkpointPolicy": "All 30 checkpoint files unchanged byte-for-byte; no recapture or inference"
+}

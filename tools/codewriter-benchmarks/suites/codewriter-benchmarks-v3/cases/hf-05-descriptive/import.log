@@ -1,0 +1,10 @@
+VERA-COMPOSE ready.0 "A calendar of days for the current month. Each day is a tick box: tapping a past or today's day marks it taken, tapping again clears it so a missed tick can be corrected. Future days cannot be ticked. The phone keeps the ticks between visits and shows the consecutive completed days counting back from today." -> none {"type":"choice","choice":"none","confidence":0.65,"probabilities":{"checklist":0.3,"key_facts":0,"trend_chart":0,"spotlight":0,"search_list":0,"data_table":0.01,"timeline":0.01,"bar_chart":0,"itinerary":0,"idea_deck":0,"none":0.68}}
+VERA-AGENT failed: Error: Captured codewriter boundary
+    at CodeProvider.eval [as transport] (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:188:19)
+    at CodeProvider.generate (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:85:33)
+    at writeSection (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:430:40)
+    at writeHole (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:205:56)
+    at async runAgent (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:390:27)
+    at async buildScreen (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:203:26)
+    at async codewriterBenchmarks (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:225:22)
+    at async one (/home/huawei/deal-studio-ohos/tools/codewriter-benchmarks/import-checkpoints.js:24:16)

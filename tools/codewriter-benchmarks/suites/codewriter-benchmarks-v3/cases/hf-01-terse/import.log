@@ -1,0 +1,2 @@
+VERA-CHOOSE list "Glasses of water" offered=part,record_log,quick_log,dose_schedule,due_items,points_ledger,reading_status actions=
+VERA-CHOOSE list.part=part

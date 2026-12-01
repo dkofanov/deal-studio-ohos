@@ -1,0 +1,1 @@
+{"model":"jev-1.14.0","answers":{"does.0":{"type":"choice","choice":"yes","confidence":0.76,"probabilities":{"yes":0.88,"no":0.12}},"does.1":{"type":"choice","choice":"yes","confidence":0.96,"probabilities":{"yes":0.98,"no":0.02}}},"usage":{"input_tokens":1178,"output_tokens":63}}

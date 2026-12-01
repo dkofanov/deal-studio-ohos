@@ -1,0 +1,54 @@
+<classes>
+</classes>
+<fields>
+</fields>
+<functions>
+function c_rate(benefit: number, minutes: number): number {
+  if (minutes <= 0) { return 0; }
+  return benefit / minutes;
+}
+
+function c_better(a: LogEntry, b: LogEntry): boolean {
+  let ra: number = c_rate(a.benefit, a.minutes);
+  let rb: number = c_rate(b.benefit, b.minutes);
+  if (ra > rb) { return true; }
+  if (ra < rb) { return false; }
+  if (a.minutes < b.minutes) { return true; }
+  if (a.minutes > b.minutes) { return false; }
+  return a.benefit > b.benefit;
+}
+</functions>
+<view>
+{
+  let ranked: LogEntry[] = [];
+  for (let e: LogEntry of state.entries) { ranked.push(e); }
+  let n: number = ranked.length();
+  let a: number = 1;
+  while (a < n) {
+    let cur: LogEntry = ranked[a];
+    let b: number = a - 1;
+    while (b >= 0 && c_better(cur, ranked[b])) {
+      ranked[b + 1] = ranked[b];
+      b = b - 1;
+    }
+    ranked[b + 1] = cur;
+    a = a + 1;
+  }
+  let rankRows: ui.View[] = [];
+  let r: number = 0;
+  while (r < n) {
+    let e: LogEntry = ranked[r];
+    let rate: number = c_rate(e.benefit, e.minutes);
+    let sub: string = "Benefit " + ui.formatNumber(e.benefit, 0) + " · " + ui.formatNumber(e.minutes, 0) + " min";
+    rankRows.push(ui.ListItem("default", ui.numberToString(r + 1) + ". " + e.taskName, sub, ui.formatNumber(rate, 2) + "/min", "", 0, true, ""));
+    r = r + 1;
+  }
+  let body: ui.View[] = [];
+  if (n === 0) {
+    body.push(ui.Text("muted", "Add a task with its benefit and minutes above, and the ranking by benefit per minute appears here."));
+  } else {
+    body.push(ui.ListGroup("default", "", rankRows));
+  }
+  sections.push(ui.Section("content", "Benefit per minute", "Highest first", body));
+}
+</view>

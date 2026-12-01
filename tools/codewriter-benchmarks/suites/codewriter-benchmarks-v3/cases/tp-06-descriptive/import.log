@@ -1,0 +1,11 @@
+VERA-CHOOSE list "Refills" offered=part,record_log,reminders,quick_log,dose_schedule,due_items,points_ledger,reading_status actions=
+VERA-CHOOSE list.part=part
+VERA-AGENT failed: Error: Captured codewriter boundary
+    at CodeProvider.eval [as transport] (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:188:19)
+    at CodeProvider.generate (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:85:33)
+    at writeSection (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:430:40)
+    at writeHole (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:205:56)
+    at async runAgent (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:390:27)
+    at async buildScreen (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:203:26)
+    at async codewriterBenchmarks (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:225:22)
+    at async one (/home/huawei/deal-studio-ohos/tools/codewriter-benchmarks/import-checkpoints.js:24:16)

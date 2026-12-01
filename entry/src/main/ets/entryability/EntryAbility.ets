@@ -28,6 +28,7 @@ import { enableTemplateSelect, disableTemplateSelect } from '../vera/VeraTemplat
 import { setFloorGainOverride } from '../vera/VeraLook3D'
 import { startedByApp, presentDevParameters, describeCaller } from '../components/LaunchTrust'
 import { StageTrace } from '../runtime/trace/StageTrace'
+import { runCodewriterBenchmarksDevice } from '../vera/CodewriterBenchmarksDevice'
 
 const DOMAIN = 0x0000
 
@@ -139,6 +140,12 @@ export default class EntryAbility extends UIAbility {
     this.extractProof(want)
     this.extractWorldFloorGain(want)
     this.extractTrace(want)
+    let codewriterRelay = (want.parameters as Record<string, Object>)['codewriterBenchmarks']
+    if (typeof codewriterRelay === 'string') {
+      runCodewriterBenchmarksDevice(codewriterRelay, this.context.resourceManager).catch((e: Error): void => {
+        hilog.error(DOMAIN, 'VERA', 'Codewriter benchmarks launch failed: ' + e.message)
+      })
+    }
   }
 
   /**

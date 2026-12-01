@@ -1,0 +1,8 @@
+{
+  "reason": "Production writer modules relocated into vera/codewriter; request/response behavior unchanged",
+  "previousBaseline": "codewriter-benchmarks-v1",
+  "previousManifestSha256": "3c3ffb5be6b8c9cffbcff79858b6533612426c5ff184b233cf6dd42672a2fb2f",
+  "previousWorkflowLockSha256": "dfc1a398ac9a49d9cbf718b8243fa5db000394f04012c6a1a394844141465376",
+  "preservedAt": "tmp/before-codewriter-directory:tools/codewriter-benchmarks/suites/codewriter-benchmarks-v1",
+  "checkpointPolicy": "All 30 checkpoint files retained byte-for-byte; no recapture or inference"
+}

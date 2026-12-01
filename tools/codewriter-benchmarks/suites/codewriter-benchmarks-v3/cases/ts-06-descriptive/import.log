@@ -1,0 +1,12 @@
+VERA-CHOOSE list "Appointments" offered=part,record_log,reminders,quick_log,dose_schedule,due_items,points_ledger,reading_status actions=
+VERA-COMPOSE ready.0 "Lists each conflicting pair of appointments with both names and the minutes they overlap, worked out from the appointments the person entered; touching endpoints are not listed." -> none {"type":"choice","choice":"data_table","confidence":0.46,"probabilities":{"checklist":0.03,"key_facts":0.01,"trend_chart":0,"spotlight":0.01,"search_list":0,"data_table":0.51,"timeline":0.02,"bar_chart":0,"itinerary":0,"idea_deck":0,"none":0.42}}
+VERA-CHOOSE list.part=part
+VERA-AGENT failed: Error: Captured codewriter boundary
+    at CodeProvider.eval [as transport] (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:188:19)
+    at CodeProvider.generate (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:85:33)
+    at writeSection (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:430:40)
+    at writeHole (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:205:56)
+    at async runAgent (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:390:27)
+    at async buildScreen (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:203:26)
+    at async codewriterBenchmarks (eval at loadSource (/home/huawei/deal-studio-ohos/tools/vera-harness/source-loader.js:37:3), <anonymous>:225:22)
+    at async one (/home/huawei/deal-studio-ohos/tools/codewriter-benchmarks/import-checkpoints.js:24:16)
