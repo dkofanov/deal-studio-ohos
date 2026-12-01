@@ -1,4 +1,6 @@
 import { BlockCalls } from './SectionFill'
+import { cloudCodeAsk } from './codewriter/CloudCodeProvider'
+import { CodeAsk, CodeGenerationRequest, CodeGenerationResult } from './codewriter/CodeWriter'
 import { deepseek, discoveryToolResult } from './DeepSeekEngine'
 import { webSearch } from './VeraWebSearch'
 import { OperationCancellation, PredicateCancellation, throwIfCancelled } from './OperationCancellation'
@@ -7,7 +9,8 @@ import { appSourceCalls } from './SourceAppCalls'
 import { traceLookup } from './VeraTiming'
 
 export function appBlockCalls(canSearch: boolean, status: (text: string) => void = (_text: string): void => {},
-    cancelled: () => boolean = (): boolean => false, cancellation?: OperationCancellation): BlockCalls {
+    cancelled: () => boolean = (): boolean => false, cancellation?: OperationCancellation,
+    codeAsk?: CodeAsk): BlockCalls {
   let calls = new BlockCalls()
   calls.cancelled = (): boolean => cancelled() || (cancellation !== undefined && cancellation.isCancelled())
   let polling: OperationCancellation = new PredicateCancellation(calls.cancelled, cancellation)
@@ -41,13 +44,22 @@ export function appBlockCalls(canSearch: boolean, status: (text: string) => void
       check()
     }
   }
-  calls.hole = async (system: string, user: string): Promise<string | null> => {
+  let ask = codeAsk !== undefined ? codeAsk : cloudCodeAsk(async (system: string, user: string,
+      budget: number, think: boolean): Promise<CodeGenerationResult> => {
     check()
     try {
-      return await deepseek.extractTemplateContent(system, user, 500, 'Function bodies for the blocks', false, operation)
+      let answer = await deepseek.extractTemplateAnswer(system, user, budget, 'Function bodies for the blocks', think, operation)
+      let result = new CodeGenerationResult()
+      result.text = answer.text
+      result.finishReason = answer.finishReason
+      return result
     } finally {
       check()
     }
+  })
+  calls.codeAsk = async (request: CodeGenerationRequest): Promise<CodeGenerationResult> => {
+    check()
+    try { return await ask(request) } finally { check() }
   }
   calls.sdkContext = async (prompt: string): Promise<string> => {
     check()

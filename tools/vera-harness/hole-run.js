@@ -17,7 +17,8 @@ const {fragments} = loadVera('VeraTemplates')
 const {expandListRows} = loadVera('VeraTemplateContent')
 const {composeProgram} = loadVera('VeraSectionCompose')
 const {compileVeraSource} = loadVera('VeraCompiler')
-const {holesOf, holeValues, fillHoles, parseHoleAnswer} = loadVera('VeraHoles')
+const {holesOf, holeValues, fillHoles} = loadVera('VeraHoles')
+const {parseCloudHoleAnswer} = loadVera('codewriter/CloudHoleProvider')
 const {VirtualMachine, deserializeVbc2, decodeRuntimeValue} = loadVera('VeraInterpreter')
 const {UiHostEnvironment, decodeVeraUi} = loadVera('VeraUi')
 const {foundTargets} = loadVera('agent/AgentCustom')
@@ -117,13 +118,13 @@ async function one([family, label, hole, prompt]) {
     const entry = {kind: 'ask', task: 'catalogue-hole', seq: seq++, temperature, system, user}
     try {
       entry.reply = await deepseek(system, user, 500, meta)
-      entry.parsed = Object.fromEntries(parseHoleAnswer(entry.reply, holes))
+      entry.parsed = Object.fromEntries(parseCloudHoleAnswer(entry.reply, holes.map(h => ({key: h.key}))))
       return entry.reply
     } catch (e) { entry.error = e.message; return null }
     finally { Object.assign(entry, meta); events.push(entry) }
   }
   const build = builder(kinds)
-  const fill = await fillHoles(prompt, kinds, ask, build, baseValues(kinds), sdkContext)
+  const fill = await fillHoles(prompt, kinds, loadVera('codewriter/CloudHoleProvider').cloudHoleProvider(ask), build, baseValues(kinds), sdkContext)
   const kept = fill.bodies.size > 0 ? behaviour(hole, build(fill.bodies), Object.fromEntries(fill.bodies), sdkContext) : 'nothing kept'
   events.push({kind: 'fill', seq: seq++, hole, bodies: Object.fromEntries(fill.bodies), note: fill.note, behaviour: kept})
   const dir = path.join(out, label)

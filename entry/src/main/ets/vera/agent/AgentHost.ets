@@ -7,8 +7,8 @@
 import { OperationCancellation, PredicateCancellation, throwIfCancelled, cancellationError } from '../OperationCancellation'
 import { SketchAsk, JevAsk } from '../VeraCompose'
 import { blockDefaults } from '../VeraTemplateContent'
-import { BlockRequest, BlockFill } from '../SectionFill'
-import { CodeAsk } from './AgentCustom'
+import { BlockRequest, BlockFill, PreparedSections } from '../SectionFill'
+import { CodeAsk } from '../codewriter/CodeWriter'
 import { AgentQuestion, PersonAnswer } from './AgentQuestions'
 
 /** The catalogue's defaults for every section: what a host with no model to ask gives. */
@@ -59,10 +59,11 @@ export class AgentHost {
   preview: (vbc2: string) => void = (_vbc2: string): void => {}
   /** The content, real data and holes of the sections the plan asked for. */
   fillBlocks: (request: BlockRequest) => Promise<BlockFill> = defaultBlockFill
-  /** The model that writes a custom section, null when there is none to ask: then a need nothing does refuses the screen. */
-  askCode: CodeAsk | null = null
-  /** Why the model stopped its last askCode reply: "length" at the token limit, "stop" when it ended it; "" when not known. */
-  lastCodeFinish: string = ''
+  /** Paired production seam; null retains compatibility with hosts supplying an atomic fillBlocks. */
+  prepareBlocks: ((request: BlockRequest) => Promise<PreparedSections>) | null = null
+  resumeBlocks: ((prepared: PreparedSections, request: BlockRequest) => Promise<BlockFill>) | null = null
+  /** One injected writing function for every kind, initial attempt, repair and fallback. */
+  codeAsk: CodeAsk | null = null
   /**
    * Make widget's checks of a program with its widget (AgentWidget.checkWidgetProgram): '' when it passes, else why not. Null runs
    * them where they are called; the app runs them off the UI thread (WidgetCheckTask), since they play the app's clock.

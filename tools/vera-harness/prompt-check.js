@@ -243,6 +243,8 @@ run('Parser recovery: every syntax error in one compile, without cascades',()=>{
       VersionMetrics:class{constructor(){Object.assign(this,{provider:'',model:'',elapsedMs:0,runs:0,attempts:0,inputTokens:-1,cacheHitTokens:-1,outputTokens:-1,estimatedUsd:-1,partial:false});}},
       ...(({appRefinementNote,removedAppScreens,smokeRefinement,sourceScreenIds})=>({appRefinementNote,removedAppScreens,smokeRefinement,sourceScreenIds}))(load(path.join(base,'VeraAppRefine.ets'))),
 
+      nativeCodeRequest:request=>request,nativeGenerateResult:answer=>answer,
+      nativeCodeAsk:(onToken,operation)=>async request=>{const off=operation.onCancel(()=>localEngine.stop());try{return await localEngine.generate(request,onToken)}finally{off()}},
       engine:localEngine};
     const mod={exports:{}};new Function('module',...Object.keys(globals),compiled.outputText)(mod,...Object.values(globals));
     const c=new mod.exports();

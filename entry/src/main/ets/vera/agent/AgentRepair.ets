@@ -4,10 +4,10 @@
  * generation repairs with), which are applied and checked again -- at most twice.
  */
 
-import { CodeAsk } from './AgentCustom'
+import { CodeAsk, CodeGenerationRequest } from '../codewriter/CodeWriter'
 import { OperationCancellation, throwIfCancelled } from '../OperationCancellation'
 import { AgentHost, checkAgent, agentCancellation } from './AgentHost'
-import { repairPrompt, applyRepair } from '../VeraRepair'
+import { applyRepair } from '../VeraRepair'
 import { compileVeraSource, CompileError } from '../VeraCompiler'
 import { smokeRun } from '../VeraSmoke'
 import { NeedsPlan } from '../NeedsPlan'
@@ -69,11 +69,11 @@ export async function settleProgram(source: string, prompt: string, host: AgentH
   out.errors = check(source)
   out.checkMs = Date.now() - checkStart
   // What the assembly got wrong is repaired by edits to it, not by building it again.
-  if (out.errors.length > 0 && host.askCode !== null && host.language.length > 0 && !host.cancelled()) {
+  if (out.errors.length > 0 && (host.codeAsk !== null) && host.language.length > 0 && !host.cancelled()) {
     host.status('Repairing the program...')
     checkAgent(host)
     let language = host.language + (app === null ? '' : appContext(app) + '\nPreserve the named views, shared state and transitions when repairing the assembled program.\n' + describeComponents(['Screen', 'BackHandler']))
-    let repaired = await repairProgram(source, out.errors, prompt, language, host.askCode!, check, agentCancellation(host))
+    let repaired = await repairProgram(source, out.errors, prompt, language, host.codeAsk!, check, agentCancellation(host))
     checkAgent(host)
     out.repair = repaired
     if (repaired.source.length > 0) {
@@ -95,7 +95,7 @@ export type ProgramCheck = (source: string) => string
 
 /** `check` is what the program is held to after each round: by default compiling and running once (checkProgram). */
 export async function repairProgram(source: string, errors: string, prompt: string, language: string,
-    ask: CodeAsk, check: ProgramCheck = checkProgram, cancellation?: OperationCancellation): Promise<Repaired> {
+    codeAsk: CodeAsk, check: ProgramCheck = checkProgram, cancellation?: OperationCancellation): Promise<Repaired> {
   throwIfCancelled(cancellation)
   let out = new Repaired()
   let started = Date.now()
@@ -104,8 +104,13 @@ export async function repairProgram(source: string, errors: string, prompt: stri
   for (let round = 0; round < ROUNDS && problem.length > 0; round++) {
     throwIfCancelled(cancellation)
     out.rounds = round + 1
-    let reply = await ask(language, 'The program:\n' + current + '\n\n' + repairPrompt('Request: ' + prompt, problem, true, current),
-      EDIT_TOKENS, false)
+    let request = new CodeGenerationRequest('program-repair', EDIT_TOKENS, false)
+    request.language = language
+    request.source = current
+    request.prompt = prompt
+    request.problem = problem
+    request.attempt = round
+    let reply = (await codeAsk(request)).text
     throwIfCancelled(cancellation)
     if (reply === null) { problem = 'no answer for the repair'; break }
     let applied = applyRepair(current, reply)

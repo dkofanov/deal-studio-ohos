@@ -539,8 +539,31 @@ async function cancelledDiscoveryCannotResumeGeneration() {
   }
 }
 
+async function typedWriterTurns() {
+  const {CodeGenerationResult}=loadVera('codewriter/CodeWriter')
+  const engine=new DeepSeekEngine(),requests=[],tokens=[]
+  const selected=async task=>{
+    requests.push(structuredClone(task))
+    const answer=new CodeGenerationResult()
+    answer.text='return source only'
+    answer.finishReason='stop'
+    answer.inputTokens=7;answer.outputTokens=3
+    return answer
+  }
+  await patched([[globalThis,'__veraHttp',()=>assert.fail('Injected writer must not use default inference')]],async()=>{
+    const prepared=JSON.parse(JSON.stringify(engine.prepareCodeWorkflow(request('typed generation'))))
+    const result=await engine.resumeCodeWorkflow(prepared,t=>tokens.push(t),()=>{},undefined,selected)
+    assert.equal(requests.length,1)
+    assert.equal(requests[0].kind,'conversation-turn')
+    assert.equal(requests[0].conversation.messages.at(-1).content,'typed generation')
+    assert.equal(result.inputTokens,7);assert.equal(result.outputTokens,3)
+    await engine.resumeCodeWorkflow(prepared,()=>{},()=>{},undefined,selected)
+    assert.deepEqual(requests[0],requests[1],'Legacy tool workflow JSON resumes must match until coder response')
+  })
+}
+
 ;(async () => {
-  const tests = [cancellationContract, searchBudget, overlappingGenerations, sideCallsOverlap,
+  const tests = [typedWriterTurns,cancellationContract, searchBudget, overlappingGenerations, sideCallsOverlap,
     cancellationDestroysTransport, oldCancellationCannotStopNew, scopedStop, cancellationBeforeStart,
     cancellationInsideCallbacks, staleSideCalls, discoveryBoundaries, cancelledDiscoveryCannotResumeGeneration]
   let failures = 0

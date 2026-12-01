@@ -10,6 +10,20 @@ Use an available TypeScript installation with Node module resolution.
 Alternatively, set `VERA_TYPESCRIPT_PATH` to the TypeScript module entry file before these commands.
 No dependency installation is required when that module is available.
 
+## Code writers
+
+Cloud and local code writers share production requests, renderers, response contracts
+and workflows. Only transport differs in the sole local configuration. See
+[code-writers.md](../../docs/code-writers.md) for scenario overrides, host runner
+`--coder local --coder-base ... --coder-model ...`, exact upstream parity checks and
+limitations. The template experiment lab now lives outside this checkout at
+`/home/huawei/vera-template-lab`; it is not production provider configuration.
+
+The paired checkpoint suite and host/device driver are in
+[`tools/codewriter-benchmarks`](../codewriter-benchmarks/README.md). Both targets
+reincarnate preparation through the shared production ETS driver, verify the first
+coding boundary, then continue the existing workflow with the selected writer.
+
 ## Running the checks
 
 `run-all.js` discovers every `*-check.js` and `*-suite.js` in this folder and runs it in its own process, then reports pass/fail/skip with timing:

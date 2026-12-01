@@ -14,6 +14,8 @@ import { veraStateStamp } from '../vera/VeraStateStamp'
 import { WidgetPreview } from '../components/WidgetPreview'
 import { hasWidgetFunction } from '../vera/WidgetStatus'
 import { engine, LlamaEngine, GenerateRequest, GenerateResult, loadRawfileText } from '../vera/LlamaEngine'
+import { CodeAsk } from '../vera/codewriter/CodeWriter'
+import { nativeCodeAsk, nativeCodeRequest, nativeGenerateResult } from '../vera/codewriter/NativeCodeAsk'
 import { compileVeraSource, CompileError, spliceWidget, appUsesWidgetError, carryWidget, withoutWidget, widgetRefinementError } from '../vera/VeraCompiler'
 import { applyRepair, repairPrompt } from '../vera/VeraRepair'
 import { smokeRun } from '../vera/VeraSmoke'
@@ -505,6 +507,8 @@ export struct GeneratePage {
   private genStartTime: number = 0
   private cancelRequested: boolean = false
   private activeOperation: OperationController = new OperationController()
+  /** Optional operation writer injection; unset preserves the selected mode's production default. */
+  private codeAsk: CodeAsk | undefined = undefined
   // The server request is the only GeneratePage operation whose transport is
   // owned directly by this page; retain its destroy function so Stop and page
   // disposal can interrupt the in-flight HTTP request, not only ignore its result.
@@ -1202,7 +1206,7 @@ export struct GeneratePage {
     }
     if (uiAbRequested()) {
       await uiPromise
-      await runUiAb(context.resourceManager)
+      await runUiAb(context.resourceManager, this.codeAsk)
     }
     if (sdkEvalRequested()) {
       await sdkPromise
@@ -1309,7 +1313,7 @@ export struct GeneratePage {
       if (run !== this.runId || this.cancelRequested) { return }
       this.previewVbc2 = vbc2
       this.previewNote = 'Sketching the screen...'
-    }, (): boolean => run !== this.runId || this.cancelRequested, this.promptTemplate, this.surfaceGuide, operation)
+    }, (): boolean => run !== this.runId || this.cancelRequested, this.promptTemplate, this.surfaceGuide, operation, this.codeAsk)
     host.worldGuide = this.worldGuide
     host.ask = (question: AgentQuestion): Promise<PersonAnswer> => this.askPerson(question, run, operation)
     let outcome: RouteOutcome
@@ -1449,6 +1453,9 @@ export struct GeneratePage {
     this.runAttempt(plan.length > 0 ? contextPrompt + '\n\n' + plan : contextPrompt, '', operation)
   }
 
+  /** Explicit remote-workflow delegation, NOT a code writer. /compile owns planning, coding and checking
+   * on another host, so writer injection and writer-only benchmarks deliberately do not include Server mode.
+   * It remains separately labelled; never fall back to it after a selected writer fails. */
   private async doServerGenerate(ask: string = ''): Promise<void> {
     let submitted = ask.length > 0 ? ask : this.prompt.trim()
     this.prepareRequest(submitted)
@@ -1604,14 +1611,10 @@ export struct GeneratePage {
       if (run !== this.runId || this.cancelRequested || operation.isCancelled()) { return new GenerateResult() }
       deepseek.setThinking(true)
       request.maxTokens = DEEPSEEK_GENERATION_MAX_TOKENS
-      return deepseek.generate(request, onToken, undefined, operation)
+      return deepseek.runCodeWorkflow(request, onToken, undefined, operation, this.codeAsk)
     }
-    let unsubscribe = operation.onCancel((): void => { engine.stop() })
-    try {
-      return engine.generate(request, onToken)
-    } finally {
-      unsubscribe()
-    }
+    let codeAsk = this.codeAsk !== undefined ? this.codeAsk : nativeCodeAsk(onToken, operation)
+    return nativeGenerateResult(await codeAsk(nativeCodeRequest(request)))
   }
 
   /** Ask at most once per request; approval covers only the exact ids shown, never later removals. */
@@ -2295,7 +2298,7 @@ export struct GeneratePage {
     this.markMetricsPartial()
     let host = appAgentHost((text: string): void => { if (run === this.runId) { this.status = text } },
       (_vbc2: string): void => {}, (): boolean => run !== this.runId || this.cancelRequested,
-      this.promptTemplate, this.surfaceGuide, operation)
+      this.promptTemplate, this.surfaceGuide, operation, this.codeAsk)
     host.worldGuide = this.worldGuide
     let base = this.compiledSource
     let record: Composition | null = this.compositionJson.length > 0 ? compositionFromJson(this.compositionJson) : null
@@ -2391,7 +2394,7 @@ export struct GeneratePage {
     this.markMetricsPartial()
     let host = appAgentHost((text: string): void => { if (run === this.runId) { this.status = text } },
       (_vbc2: string): void => {}, (): boolean => run !== this.runId || this.cancelRequested,
-      this.promptTemplate, this.surfaceGuide, operation)
+      this.promptTemplate, this.surfaceGuide, operation, this.codeAsk)
 host.worldGuide = this.worldGuide
     let base = this.compiledSource
     let made: SurfaceEdit
@@ -2457,7 +2460,7 @@ host.worldGuide = this.worldGuide
     this.markMetricsPartial()
     let host = appAgentHost((text: string): void => { if (run === this.runId) { this.status = text } },
       (_vbc2: string): void => {}, (): boolean => run !== this.runId || this.cancelRequested,
-      this.promptTemplate, this.surfaceGuide, operation)
+      this.promptTemplate, this.surfaceGuide, operation, this.codeAsk)
     // Redo: neither the old widget nor what it was asked to show goes to the model, or it makes the same one again.
     let base = this.widgetFresh ? withoutWidget(this.compiledSource) : this.compiledSource
     let madeFor = this.modelRequestHistory()

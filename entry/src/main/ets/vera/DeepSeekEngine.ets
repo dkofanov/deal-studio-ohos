@@ -37,6 +37,8 @@
 import { http } from '@kit.NetworkKit'
 import { util } from '@kit.ArkTS'
 import { GenerateRequest, GenerateResult, TokenCallback } from './LlamaEngine'
+import { CodeAsk, CodeConversation, CodeGenerationRequest, CodeGenerationResult, createCodeAsk } from './codewriter/CodeWriter'
+import { renderProductionCode } from './codewriter/CodeWriterTemplates'
 import { settings } from './SettingsStore'
 import { findSdkFunctionFromCache, SdkEntry } from './VeraSdkIndex'
 import { sdkContract } from './VeraSdkContracts'
@@ -159,6 +161,20 @@ function plainMessage(role: string, content: string): Record<string, Object> {
   m['role'] = role
   m['content'] = content
   return m
+}
+
+function initialCodeMessages(request: GenerateRequest, canSearch: boolean): Record<string, Object>[] {
+  let messages: Record<string, Object>[] = []
+  if (request.systemPrompt.length > 0) {
+    messages.push(plainMessage('system', (canSearch ? SEARCH_NOTE_GEN : '') + request.systemPrompt))
+  }
+  if (request.previousSource.length > 0) {
+    messages.push(plainMessage('assistant', request.previousSource))
+    messages.push(plainMessage('user', request.repairByEdit ? request.userPrompt :
+      'Return a complete replacement of the program above. Preserve unrelated behavior and compatible state field names and types. ' +
+      'Use source code only, without a patch, explanation, or continuation. Apply this request and any repair diagnostics: ' + request.userPrompt))
+  } else { messages.push(plainMessage('user', request.userPrompt)) }
+  return messages
 }
 
 /** The assistant turn that asked for tools, replayed so the model sees its own request. */
@@ -528,6 +544,14 @@ export type ProgressCallback = (progress: GenerateProgress) => void
 
 function noProgress(_progress: GenerateProgress): void {}
 
+export class PreparedCodeWorkflow {
+  schema: string = 'vera-prepared-code-workflow-v1'
+  request: GenerateRequest = new GenerateRequest()
+  thinking: boolean = false
+  canSearch: boolean = false
+  messages: Record<string, Object>[] = []
+}
+
 export class DeepSeekEngine {
   private client: http.HttpRequest | null = null
   private progress: GenerateProgress = new GenerateProgress()
@@ -680,17 +704,60 @@ export class DeepSeekEngine {
     this.firstContentAt = worker.firstContentAt
   }
 
+  /** Compatibility name for existing clients. This is a workflow, not an inference bypass. */
   async generate(request: GenerateRequest, onToken: TokenCallback,
-      onProgress: ProgressCallback = noProgress, cancellation?: OperationCancellation): Promise<GenerateResult> {
+      onProgress: ProgressCallback = noProgress, cancellation?: OperationCancellation,
+      codeAsk?: CodeAsk): Promise<GenerateResult> {
+    return this.runCodeWorkflow(request, onToken, onProgress, cancellation, codeAsk)
+  }
+
+  /** Owns tool execution, round limits and accumulation. Each model turn crosses the selected CodeAsk. */
+  async runCodeWorkflow(request: GenerateRequest, onToken: TokenCallback,
+      onProgress: ProgressCallback = noProgress, cancellation?: OperationCancellation,
+      codeAsk?: CodeAsk): Promise<GenerateResult> {
+    return this.resumeCodeWorkflow(this.prepareCodeWorkflow(request), onToken, onProgress, cancellation, codeAsk)
+  }
+
+  /** Synchronous, serializable preparation: resource/catalogue selection is already in request. */
+  prepareCodeWorkflow(request: GenerateRequest): PreparedCodeWorkflow {
+    let out = new PreparedCodeWorkflow()
+    out.request = JSON.parse(JSON.stringify(request)) as GenerateRequest
+    out.thinking = this.thinking
+    out.canSearch = settings.hasExaKey()
+    out.messages = initialCodeMessages(out.request, out.canSearch)
+    return out
+  }
+
+  async resumeCodeWorkflow(prepared: PreparedCodeWorkflow, onToken: TokenCallback,
+      onProgress: ProgressCallback = noProgress, cancellation?: OperationCancellation,
+      codeAsk?: CodeAsk): Promise<GenerateResult> {
     throwIfCancelled(cancellation)
-    let key = settings.getApiKey()
-    if (key.length === 0) {
+    if (prepared.schema !== 'vera-prepared-code-workflow-v1') { throw new Error('Unsupported code workflow state') }
+    let state = JSON.parse(JSON.stringify(prepared)) as PreparedCodeWorkflow
+    if (codeAsk === undefined && settings.getApiKey().length === 0) {
       throw new Error('No cloud API key. Send one with: aa start -a EntryAbility -b com.vera.probe.dyn --ps deepseekKey <key> (or --ps cloudKey <key>)')
     }
     let worker = this.newOperation(cancellation)
+    worker.thinking = state.thinking
     let version = ++this.generationVersion
     worker.onProgress = onProgress
-    return this.runOperation<GenerateResult>(worker, (): Promise<GenerateResult> => worker.generateRounds(request, onToken), (): void => {
+    // Select once. Repairs/tool rounds never select another writer. The workflow retains tool execution and budgets.
+    let writer = codeAsk !== undefined ? codeAsk : createCodeAsk('cloud-conversation', renderProductionCode,
+      async (_rendered, task: CodeGenerationRequest): Promise<CodeGenerationResult> => {
+        let input = task.conversation!
+        let turn = await worker.streamOnce(input.messages, input.temperature, task.maxOutputTokens, onToken,
+          input.tools, 'gen', input.round)
+        let answer = new CodeGenerationResult()
+        answer.text = turn.content
+        answer.reasoning = turn.reasoning
+        answer.toolCalls = turn.toolCalls
+        answer.finishReason = turn.finishReason
+        answer.inputTokens = turn.inputTokens
+        answer.outputTokens = turn.outputTokens
+        answer.cacheHitTokens = turn.cacheHitTokens
+        return answer
+      })
+    return this.runOperation<GenerateResult>(worker, (): Promise<GenerateResult> => worker.generateRounds(state, writer), (): void => {
       if (version === this.generationVersion) { this.publishMetrics(worker) }
     })
   }
@@ -701,8 +768,33 @@ export class DeepSeekEngine {
     this.onProgress(this.progress)
   }
 
-  private async generateRounds(request: GenerateRequest, onToken: TokenCallback): Promise<GenerateResult> {
+  private async writingTurn(messages: Record<string, Object>[], request: GenerateRequest,
+      tools: string, round: number, codeAsk: CodeAsk): Promise<StreamTurn> {
+    let task = new CodeGenerationRequest('conversation-turn', request.maxTokens, this.thinking)
+    let input = new CodeConversation()
+    // Snapshot before invoking the callback: later tool results cannot mutate an outstanding request.
+    input.messages = JSON.parse(JSON.stringify(messages)) as Record<string, Object>[]
+    input.temperature = request.temperature
+    input.tools = tools
+    input.uiTool = this.uiToolOffered
+    input.searchTool = this.searchToolOffered
+    input.round = round
+    task.conversation = input
+    let answer = await codeAsk(task)
+    throwIfCancelled(this.operationCancellation)
+    let turn = new StreamTurn()
+    turn.content = answer.text ?? ''
+    turn.reasoning = answer.reasoning
+    turn.toolCalls = answer.toolCalls
+    turn.finishReason = answer.finishReason
+    turn.inputTokens = answer.inputTokens
+    turn.outputTokens = answer.outputTokens
+    turn.cacheHitTokens = answer.cacheHitTokens
+    return turn
+  }
 
+  private async generateRounds(prepared: PreparedCodeWorkflow, codeAsk: CodeAsk): Promise<GenerateResult> {
+    let request = prepared.request
     this.text = ''
     this.inputTokens = 0
     this.outputTokens = 0
@@ -716,30 +808,10 @@ export class DeepSeekEngine {
     this.firstAnyAt = 0
     this.firstContentAt = 0
 
-    let canSearch = settings.hasExaKey()
+    let canSearch = prepared.canSearch
     let searches = 0
     console.info('VERA-SEARCH-GATE canSearch=' + canSearch.toString())
-
-    let messages: Record<string, Object>[] = []
-    if (request.systemPrompt.length > 0) {
-      // Prepended, not appended -- see SEARCH_NOTE_GEN's own comment for why placement mattered
-      // in practice, not just wording.
-      let systemPrompt = (canSearch ? SEARCH_NOTE_GEN : '') + request.systemPrompt
-      messages.push(plainMessage('system', systemPrompt))
-    }
-    // Mirrors LlamaEngine.buildPrompt: an existing program is replayed as the
-    // assistant's own last turn, so the model edits it instead of restarting.
-    if (request.previousSource.length > 0 && request.repairByEdit) {
-      // The repair prompt itself says how to write the edits (VeraRepair).
-      messages.push(plainMessage('assistant', request.previousSource))
-      messages.push(plainMessage('user', request.userPrompt))
-    } else if (request.previousSource.length > 0) {
-      messages.push(plainMessage('assistant', request.previousSource))
-      messages.push(plainMessage('user', 'Return a complete replacement of the program above. Preserve unrelated behavior and compatible state field names and types. ' +
-        'Use source code only, without a patch, explanation, or continuation. Apply this request and any repair diagnostics: ' + request.userPrompt))
-    } else {
-      messages.push(plainMessage('user', request.userPrompt))
-    }
+    let messages = prepared.messages
 
     let round = 0
     let cachedTokens = 0
@@ -755,8 +827,8 @@ export class DeepSeekEngine {
         // An edit repair fixes diagnostics in a program whose lookups are done;
         // offered tools, the model re-ran a search it already had (egg-3, 5 s).
         // Defined but not callable, so the cached prompt prefix still matches.
-        turn = await this.streamOnce(messages, request.temperature, request.maxTokens, onToken,
-          request.repairByEdit || request.toolsOff ? TOOLS_NONE : TOOLS_AUTO, 'gen', round)
+        turn = await this.writingTurn(messages, request,
+          request.repairByEdit || request.toolsOff ? TOOLS_NONE : TOOLS_AUTO, round, codeAsk)
       } catch (e) {
         this.generating = false
         throw e as Error
@@ -819,7 +891,7 @@ export class DeepSeekEngine {
         'Write the complete program now from the results you already have; where something is still unknown, ' +
         'use what the catalogue offers and show the limitation in the app.'))
       try {
-        let final = await this.streamOnce(messages, request.temperature, request.maxTokens, onToken, TOOLS_NONE, 'gen', round + 1)
+        let final = await this.writingTurn(messages, request, TOOLS_NONE, round + 1, codeAsk)
         throwIfCancelled(this.operationCancellation)
         this.inputTokens = this.inputTokens + final.inputTokens
         this.outputTokens = this.outputTokens + final.outputTokens

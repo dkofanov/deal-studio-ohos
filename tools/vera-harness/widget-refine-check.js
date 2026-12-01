@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
-const {loadVera, sourceRoot} = require('./source-loader')
+const {loadVera, sourceRoot} = require('./codeask-test-loader')
 const {compileVeraSource, widgetRefinementError, spliceWidget, withoutWidget, appUsesWidgetError} = loadVera('VeraCompiler')
 const {smokeRun} = loadVera('VeraSmoke')
 const {widgetRefinementPrompt, validateWidgetRefinement, widgetRepairNote, checkWidget, CARD_KINDS} = loadVera('VeraWidgetRefine')
@@ -390,7 +390,7 @@ console.log('PASS widget refinement: additive preservation, signature, catalogue
   assert.match(widgetRefinementPrompt(), /Every touch on the picture plays the movement by itself/)
   assert.match(widgetRefinementPrompt(), /MOVING PARTS[\s\S]*gfx\.moving\(style, 0, pivotX, pivotY/)
   assert.match(widgetRefinementPrompt(), /Do NOT add a counter to the state/)
-  for (const preset of require('./source-loader').loadVera('VeraMotion').MOTION_PRESETS) assert.ok(widgetRefinementPrompt().includes(preset), 'the prompt names ' + preset)
+  for (const preset of require('./codeask-test-loader').loadVera('VeraMotion').MOTION_PRESETS) assert.ok(widgetRefinementPrompt().includes(preset), 'the prompt names ' + preset)
   assert.match(widgetRefinementPrompt(), /cannot loop/)
   assert.equal(checkWidget(compileVeraSource(motion.replace('"pop"', '"spin"')).vbc2), '', 'a turning preset plays on a card')
 }
@@ -469,7 +469,7 @@ console.log('PASS widget refinement: additive preservation, signature, catalogue
   assert.match(prompt, /a 2x4 has room for up to 4 buttons and 12 texts, a 4x4 has room for up to 6 buttons and 24 texts/)
   assert.match(prompt, /5 pictures \(ui\.Surface or ui\.Sparkline\) in all/)
   assert.match(prompt, /one of the two buttons/)
-  const surface = require('./source-loader').loadVera('VeraUiCatalog').CATALOG.find(c => c.name === 'Surface').guidance
+  const surface = require('./codeask-test-loader').loadVera('VeraUiCatalog').CATALOG.find(c => c.name === 'Surface').guidance
   assert.doesNotMatch(surface, /One Surface at most/); assert.match(surface, /Up to 5 pictures on a card/)
   const badParam = sized.replace('function widget(state: AppState, size: number)', 'function widget(state: AppState, size: string)')
   assert.throws(() => compileVeraSource(badParam), /E2115/)
@@ -548,6 +548,12 @@ console.log('PASS widget refinement: additive preservation, signature, catalogue
       MAX_RETRIES: 3, GenerateRequest, GenerateResult, throwIfCancelled,
       CompileError: loadVera('VeraCompiler').CompileError, widgetRepairNote,
       logStep() {}, logMark() {}, traceCompile() {},
+      nativeCodeRequest: request => request,
+      nativeGenerateResult: answer => answer,
+      nativeCodeAsk: () => async request => {
+        localRequests.push(request)
+        return Object.assign(new GenerateResult(), {text: localResponse})
+      },
       engine: {stop() {}, async generate(request) {
         localRequests.push(request)
         return Object.assign(new GenerateResult(), {text: localResponse})

@@ -1,5 +1,7 @@
+import { cloudCodeAsk } from '../codewriter/CloudCodeProvider'
+import { CodeAsk, CodeGenerationRequest, CodeGenerationResult } from '../codewriter/CodeWriter'
 import { AgentHost, HoleRecord, checkAgent, agentCancellation } from './AgentHost'
-import { BlockRequest, BlockFill, fillSections } from '../SectionFill'
+import { BlockRequest, BlockFill, PreparedSections, fillSections, prepareSections, resumeSections } from '../SectionFill'
 import { appBlockCalls } from '../SectionFillApp'
 import { askJev } from '../VeraCompose'
 import { deepseek, discoveryToolResult } from '../DeepSeekEngine'
@@ -10,7 +12,7 @@ import { checkWidgetProgramOffMain } from './WidgetCheckTask'
 
 export function appAgentHost(status: (text: string) => void, preview: (vbc2: string) => void,
     cancelled: () => boolean = (): boolean => false, language: string = '', surfaceGuide: string = '',
-    cancellation?: OperationCancellation): AgentHost {
+    cancellation?: OperationCancellation, codeAsk?: CodeAsk): AgentHost {
   let host = new AgentHost()
   host.cancellation = cancellation
   host.cancelled = (): boolean => cancelled() || (cancellation !== undefined && cancellation.isCancelled())
@@ -36,26 +38,32 @@ export function appAgentHost(status: (text: string) => void, preview: (vbc2: str
   host.fillBlocks = async (request: BlockRequest): Promise<BlockFill> => {
     checkAgent(host)
     try {
-      return await fillSections(request, appBlockCalls(settings.hasExaKey(), host.status, host.cancelled, operation))
+      return await fillSections(request, appBlockCalls(settings.hasExaKey(), host.status, host.cancelled, operation, host.codeAsk!))
     } finally {
       checkAgent(host)
     }
   }
+  host.prepareBlocks = (request: BlockRequest): Promise<PreparedSections> =>
+    prepareSections(request, appBlockCalls(settings.hasExaKey(), host.status, host.cancelled, operation, host.codeAsk!))
+  host.resumeBlocks = (prepared: PreparedSections, request: BlockRequest): Promise<BlockFill> =>
+    resumeSections(prepared, request, appBlockCalls(settings.hasExaKey(), host.status, host.cancelled, operation, host.codeAsk!))
   host.language = language
   // Make widget plays the app's clock to check the card: off the UI thread, or a game that never rests freezes the app.
   host.checkWidget = checkWidgetProgramOffMain
   host.surfaceGuide = surfaceGuide
-  host.askCode = async (system: string, user: string, budget: number, think: boolean): Promise<string | null> => {
+  host.codeAsk = codeAsk !== undefined ? codeAsk : cloudCodeAsk(async (system: string, user: string, budget: number, think: boolean,
+      request: CodeGenerationRequest): Promise<CodeGenerationResult> => {
     checkAgent(host)
     try {
       let answer = await deepseek.extractTemplateAnswer(system, user, budget,
-        think ? 'A section of its own, thinking' : 'A section of its own', think, operation)
-      host.lastCodeFinish = answer.finishReason
-      return answer.text
-    } finally {
-      checkAgent(host)
-    }
-  }
+        request.kind === 'function-holes' ? 'Function bodies for the blocks' :
+          (think ? 'A section of its own, thinking' : 'A section of its own'), think, operation)
+      let result = new CodeGenerationResult()
+      result.text = answer.text
+      result.finishReason = answer.finishReason
+      return result
+    } finally { checkAgent(host) }
+  })
   host.lookup = async (need: string): Promise<string> => {
     checkAgent(host)
     let asked = need.substring(0, 300)

@@ -39,6 +39,14 @@ const flag = name => { const i = args.indexOf(name); if (i < 0) return false; ar
 const out = option('-o', path.join(require('node:os').tmpdir(), 'agent-run'))
 const promptFile = option('-p', path.join(__dirname, '../vera-bench/prompts.tsv'))
 const inputFile = option('-i', '')
+const writer = option('--coder', process.env.VERA_CODER_PROVIDER || 'cloud')
+const writerBase = option('--coder-base', process.env.VERA_CODER_BASE)
+const writerModel = option('--coder-model', process.env.VERA_CODER_MODEL)
+if (!['cloud', 'local'].includes(writer)) throw Error('--coder must be cloud or local')
+if (args.includes('--coder-mode') || (process.env.VERA_CODER_MODE && process.env.VERA_CODER_MODE !== 'production')) {
+  throw Error('Only the production-equivalent local writer configuration is supported; experimental coder modes are not agent-run options')
+}
+const localWriter = writer === 'local' ? require('./writer-transport').localWriterTransport({base: writerBase, model: writerModel}) : null
 const capturePlan = option('--capture-plan', '')
 const sharedPlanFile = option('--shared-plan', '')
 const jobs = Number(option('-j', '4'))
@@ -165,7 +173,11 @@ function liveBlocks() {
   // answers when --lookups gives them.
   // With --host-lookup the app's own discoveryToolResult answers (host-lookup.js calls it): replacing it would loop.
   if (!hostLookup) ds.discoveryToolResult = async (name, query, round, both) => cachedLookup(requestLog.getStore(), name, query, Boolean(both))
-  ds.deepseek.extractTemplateContent = async (system, user, maxTokens) => ds.extractVeraSource(await deepseek(system, user, maxTokens, false))
+  ds.deepseek.extractTemplateContent = async (system, user, maxTokens, purpose = '', think = false) => {
+    const task = purpose === 'Function bodies for the blocks' ? 'catalogue-hole' : 'content'
+    const answer = await asked(requestLog.getStore(), task, system, user, maxTokens, think)
+    return answer === null ? null : ds.extractVeraSource(answer)
+  }
 }
 if (wholeRoute) liveBlocks()
 const route = loadVera('agent/VeraBuildRoute')
@@ -177,9 +189,15 @@ if (sharedPlanFile) loadVera('agent/AgentSurface').setSurfaceRouteEnabled(false)
 async function asked(log, task, system, user, budget, think) {
   const meta = {}
   const t = Date.now()
-  const entry = {kind: 'ask', task, seq: log.seq++, temperature: holeTemperature, budget, think, system, user}
+  const entry = {kind: 'ask', task, seq: log.seq++, temperature: holeTemperature, budget, think, system, user,
+    ...(log.writerContext || {})}
   try {
-    entry.reply = await deepseek(system, user, budget, false, think, holeTemperature, meta)
+    if (task !== 'content' && localWriter) {
+      const answer = await localWriter(system, user, budget, think, {temperature: holeTemperature})
+      entry.reply = answer.text
+      Object.assign(meta, {model: answer.model, finish: answer.finishReason, usage: answer.usage, provider: 'local'})
+    } else entry.reply = await deepseek(system, user, budget, false, think, holeTemperature, meta)
+    log.lastCodeFinish = meta.finish || ''
     return entry.reply
   } catch (e) {
     entry.error = e.message
@@ -262,7 +280,6 @@ function host(log, dir) {
   if (process.env.EXA_API_KEY) calls.search = search
   // The text of the catalogue's sections (VeraTemplateContent.ets), recorded like the holes: 18% of b05-b07's requests ask it.
   calls.content = (system, user, budget) => asked(log, 'content', system, user, budget, false)
-  calls.hole = (system, user) => asked(log, 'catalogue-hole', system, user, 500, false)
   // As the phone asks them (SectionFillApp.ets, AgentAppHost.ets).
   calls.sdkContext = async prompt => (await cachedLookup(log, 'find_sdk_function', prompt.substring(0, 300), false)).substring(0, 2500)
   if (lookups !== null || hostLookup) {
@@ -290,7 +307,25 @@ function host(log, dir) {
   }
   // AGENT_ANSWER=other picks an answer other than the suggested one, to exercise drawing the plan again; else the default.
   h.ask = async q => process.env.AGENT_ANSWER === 'other' ? (q.fallback === 0 ? 1 : 0) : null
-  h.askCode = async (system, user, budget, think) => { const reply = await asked(log, log.task || 'section', system, user, budget, think); (log.code = log.code || []).push(reply); return reply }
+  const transport = async (system, user, budget, think, request) => {
+    const task = request.kind === 'function-holes' ? 'catalogue-hole' : (log.task || 'section')
+    const reply = await asked(log, task, system, user, budget, think)
+    if (request.kind !== 'function-holes') (log.code = log.code || []).push(reply)
+    return {text: reply, finishReason: log.lastCodeFinish || ''}
+  }
+  const factory = localWriter ? loadVera('codewriter/LocalWriterProvider').localCodeAsk :
+    loadVera('codewriter/CloudCodeProvider').cloudCodeAsk
+  const render = loadVera('codewriter/CodeWriterTemplates').renderProductionCode
+  const send = async (system, user, budget, think, request) => {
+    const rendered = render(request)
+    log.writerContext = {provider: localWriter ? 'local-code-v1' : 'cloud-code-v1', template: rendered.template,
+      outputContract: rendered.outputContract, writerKind: request.kind,
+      writerScenario: loadVera('codewriter/CodeWriter').codeScenario(request), writerAttempt: request.attempt}
+    try { return await transport(system, user, budget, think, request) } finally { delete log.writerContext }
+  }
+  h.codeAsk = factory(send)
+  calls.codeAsk = h.codeAsk
+
   return h
 }
 
@@ -325,10 +360,7 @@ const {checkPlainProgram, CHANGE_TOKENS} = loadVera('agent/AgentSurfaceEdit')
 const {repairProgram} = loadVera('agent/AgentRepair')
 const {sourceIn} = loadVera('agent/AgentSurface')
 
-const REWRITE_RULES = 'Edits of this program could not make the change. Write the whole program again with the change made, and ' +
-  'nothing else changed: keep every other behaviour, the look, and the names and types of the state fields that stay. Call ' +
-  'only phone targets the program already calls or that are among the phone functions found. Answer with the whole program ' +
-  'and nothing before or after it.'
+const {CodeGenerationRequest} = loadVera('codewriter/CodeWriter')
 
 /**
  * The refine's last resort when neither its edits nor its section changed it: the whole program written again
@@ -340,18 +372,18 @@ async function rewriteProgram(source, change, history, log, dir) {
   const h = host(log, dir)
   const out = {source: '', written: '', attempts: 0, rounds: 0, failed: '', does: false}
   const found = h.lookup ? await h.lookup(change) : ''
-  const asked = 'The program:\n' + source + '\n\nIt was made for: ' + history + '\n\nThe change asked for now: ' + change +
-    (found ? '\n\nPhone functions found (the only targets the program may call besides those it calls):\n' + found : '') +
-    '\n\n' + REWRITE_RULES
+  const codeAsk = h.codeAsk
   for (let attempt = 0; attempt < 2 && !out.source; attempt++) {
     out.attempts = attempt + 1
-    const reply = await h.askCode(h.language, asked, CHANGE_TOKENS, attempt > 0)
+    const request = Object.assign(new CodeGenerationRequest('program-rewrite', CHANGE_TOKENS, attempt > 0),
+      {language: h.language, source, prompt: history, change, phone: found, attempt})
+    const reply = (await codeAsk(request)).text
     if (!reply || !reply.trim()) { out.failed = 'no answer'; continue }
     let current = sourceIn(reply)
     if (attempt === 0 || !out.written) out.written = current
     let problem = checkPlainProgram(current)
     if (problem) {
-      const repaired = await repairProgram(current, problem, history + '\n\nThe change: ' + change, h.language, h.askCode, checkPlainProgram)
+      const repaired = await repairProgram(current, problem, history + '\n\nThe change: ' + change, h.language, codeAsk, checkPlainProgram)
       out.rounds += repaired.rounds
       if (repaired.source) { current = repaired.source; problem = '' } else problem = repaired.failed
     }
